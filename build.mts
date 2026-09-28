@@ -31,7 +31,7 @@ const assets: Assets[] = [
 const ts_dirs = ["helpers", "preload", "main", "render"];
 const production = process.env.NODE_ENV === "production";
 
-console.log(chalk.blue(figlet.textSync("NightPDF")));
+console.log(chalk.blue(figlet.textSync("DarkKnightPDF")));
 console.log(chalk.blue("Building...."));
 
 await fs.mkdir("out");

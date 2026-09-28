@@ -1,20 +1,20 @@
 {
-	"name": "nightpdf",
+	"name": "darkknightpdf",
 	"version": "v3.0.0-beta5",
-	"description": "Dark Mode for PDFs",
+	"description": "Dark Mode PDF reader - portable, tabbed, with recent files",
 	"main": "out/main/app.js",
 	"packageManager": "yarn@4.1.1",
-	"repository": "https://github.com/Lunarequest/NightPDF",
-	"homepage": "https://github.com/Lunarequest/NightPDF#readme",
+	"repository": "https://github.com/ArtClark/DarkKnightPDF",
+	"homepage": "https://github.com/ArtClark/DarkKnightPDF#readme",
 	"bugs": {
-		"url": "https://github.com/Lunarequest/NightPDF/issues",
-		"email": "nullrequest@vivaldi.net"
+		"url": "https://github.com/ArtClark/DarkKnightPDF/issues",
+		"email": "Art.Clark@YMail.com"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
 		"build": "rimraf out && tsx ./build.mts",
-		"dev": "yarn typecheck && yarn build && DEBUG=1 electron .",
-		"dist": "NODE_ENV='production' NODE_OPTIONS='--max-old-space-size=4096' yarn build && NODE_ENV='production' NODE_OPTIONS='--max-old-space-size=4096' electron-builder --config electron-builder-config.js",
+		"dev": "yarn typecheck && yarn build && cross-env DEBUG=1 electron .",
+		"dist": "cross-env NODE_ENV=production NODE_OPTIONS=--max-old-space-size=4096 yarn build && cross-env NODE_ENV=production NODE_OPTIONS=--max-old-space-size=4096 electron-builder --config electron-builder-config.js",
 		"lint": "biome check .",
 		"format": "biome format . --write",
 		"ci": "biome ci .",
@@ -24,9 +24,15 @@
 		"postpack": "pinst --enable"
 	},
 	"author": {
-		"name": "Lunarequest",
-		"email": "nullrequest@vivaldi.net"
+		"name": "Art Clark",
+		"email": "Art.Clark@YMail.com"
 	},
+	"contributors": [
+		{
+			"name": "Advaith Madhukar (Lunarequest)",
+			"note": "Original NightPDF author - this app is a fork of https://github.com/Lunarequest/NightPDF"
+		}
+	],
 	"license": "GPL-2.0-only",
 	"devDependencies": {
 		"@biomejs/biome": "^1.8.3",
@@ -38,6 +44,7 @@
 		"@types/yargs": "^17.0.33",
 		"chalk": "^5.3.0",
 		"copy": "^0.3.2",
+		"cross-env": "^7.0.3",
 		"cssnano": "^7.0.5",
 		"cssnano-preset-advanced": "^7.0.5",
 		"electron": "^31.3.1",

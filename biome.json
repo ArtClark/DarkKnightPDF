@@ -16,6 +16,6 @@
 		"ignore": ["app/libs/**/**"]
 	},
 	"files": {
-		"ignore": ["app/libs/**/**", "out/**/**"]
+		"ignore": ["app/libs/**/**", "out/**/**", "dist/**/**", "chat.json"]
 	}
 }

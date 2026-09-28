@@ -43,6 +43,10 @@ async function openFile(
 		const path = typeof file === "string" ? file : file.path;
 		const resolved_file = await window.api.ResolvePath(path);
 		const title = await window.api.getFileName(path);
+		// Every route into a document funnels through here (open dialog, drag
+		// and drop, command line, file association, Open Recent) so this is
+		// the one place the recent files list needs to be told.
+		window.api.addRecentFile(resolved_file);
 		// check if file is already open
 		let fileAlreadyOpen = false;
 		tabGroup?.eachTab((tab) => {

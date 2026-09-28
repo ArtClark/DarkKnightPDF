@@ -4,8 +4,8 @@ const { flipFuses, FuseVersion, FuseV1Options } = require("@electron/fuses");
 
 /** @type electron-builder.Configuration */
 const config = {
-	appId: "io.github.lunarequest.NightPDF",
-	productName: "NightPDF",
+	appId: "com.artclark.darkknightpdf",
+	productName: "DarkKnightPDF",
 	files: [
 		"**/*",
 		"!*.{ts}",
@@ -60,7 +60,7 @@ const config = {
 	],
 	linux: {
 		desktop: {
-			Name: "NightPDF",
+			Name: "DarkKnightPDF",
 			Comment: "Dark Mode PDF reader",
 		},
 		synopsis: "Dark Mode PDF reader",
@@ -77,7 +77,7 @@ const config = {
 			"application/vnd.adobe.xfdf",
 			"application/vnd.fdf",
 		],
-		category: "Utilty",
+		category: "Utility",
 	},
 	appImage: {
 		artifactName: "${productName}-${version}-${arch}.${ext}",
@@ -94,7 +94,7 @@ const config = {
 		oneClick: false,
 		allowElevation: true,
 		deleteAppDataOnUninstall: true,
-		uninstallDisplayName: "Night PDF",
+		uninstallDisplayName: "DarkKnightPDF",
 		artifactName: "${productName}-${version}-${arch}-nsis.${ext}",
 	},
 	portable: {

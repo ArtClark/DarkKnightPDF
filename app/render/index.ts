@@ -41,6 +41,7 @@ declare global {
 			): Promise<null>;
 			removeAllListeners(arg0: string): null;
 			openNewPDF(arg0: null | string): null;
+			addRecentFile(arg0: string): null;
 			newWindow(arg0: string | string[]): null;
 			newTab(arg0: string | string[]): null;
 			togglePrinting(arg0: boolean): null;
