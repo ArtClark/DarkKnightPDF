@@ -455,7 +455,7 @@ function createWindow(
 		webPreferences: {
 			sandbox: true,
 			webviewTag: true,
-			preload: resolve(join(__dirname, "../preload/preload.js")),
+			preload: resolve(join(__dirname, "../preload/preload.cjs")),
 		},
 		resizable: true,
 		titleBarStyle: "default",

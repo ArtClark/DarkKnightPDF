@@ -87,14 +87,19 @@ for (const dir of ts_dirs) {
 			plugins: [globPlugin()],
 		});
 	} else {
+		const isPreload = dir === "preload";
 		esbuild.build({
 			entryPoints: [`app/${dir}/*.ts`],
 			outdir: `out/${dir}`,
+			bundle: true,
 			treeShaking: true,
 			minify: production,
 			format: "cjs",
 			platform: "node",
-			packages: "external",
+			// Preload must be self-contained for the sandbox; main/helpers can use node_modules.
+			packages: isPreload ? "bundle" : "external",
+			external: isPreload ? ["electron"] : undefined,
+			outExtension: isPreload ? { ".js": ".cjs" } : undefined,
 			plugins: [globPlugin()],
 		});
 	}
