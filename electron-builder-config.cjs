@@ -20,7 +20,7 @@ const config = {
 		"!update_pdfjs.py",
 		"!.rtx.toml",
 		"!.yarnclean",
-		"!electron-builder-config.js",
+		"!electron-builder-config.cjs",
 		"!.python-version",
 		"!*.pdf",
 	],

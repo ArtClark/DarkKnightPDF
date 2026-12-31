@@ -99,7 +99,8 @@ for (const dir of ts_dirs) {
 			// Preload must be self-contained for the sandbox; main/helpers can use node_modules.
 			packages: isPreload ? "bundle" : "external",
 			external: isPreload ? ["electron"] : undefined,
-			outExtension: isPreload ? { ".js": ".cjs" } : undefined,
+			// CJS output must use .cjs while package.json is "type": "module".
+			outExtension: { ".js": ".cjs" },
 			plugins: [globPlugin()],
 		});
 	}
