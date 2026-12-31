@@ -1,4 +1,5 @@
 import * as esbuild from "esbuild";
+// @ts-ignore - esbuild-plugin-glob ships no type declarations
 import { globPlugin } from "esbuild-plugin-glob";
 import fs from "node:fs/promises";
 import postcss, { type Processor } from "postcss";

@@ -78,6 +78,14 @@ const DEBUG = process.env.DEBUG;
 const FLATPAK = process.env.FLATPAK;
 const linux = process.platform === "linux";
 log.transports.file.level = "debug";
+// Avoid an uncaught EPIPE when stdout/stderr is closed (detached wrapper / closed console).
+for (const stream of [process.stdout, process.stderr]) {
+	(stream as NodeJS.WriteStream & { on?: (event: string, cb: (err: NodeJS.ErrnoException) => void) => void })?.on?.("error", (err: NodeJS.ErrnoException) => {
+		if (err?.code !== "EPIPE") {
+			throw err;
+		}
+	});
+}
 
 /**
  * Is this directory (or a folder a few levels up) the App folder of a
@@ -633,18 +641,22 @@ app.whenReady().then(() => {
 	}
 
 	for (const action of keybinds.actions) {
-		localShortcut.register(
-			keybinds.getActionKeybindsTrigger(action),
-			() => {
-				const focusedWin = BrowserWindow.getFocusedWindow();
-				if (focusedWin) {
-					focusedWin.webContents.send(
-						keybinds.getAction(action),
-						keybinds.getActionData(action),
-					);
-				}
-			},
-		);
+		for (const trigger of keybinds.getActionKeybindsTrigger(action)) {
+			if (!trigger) continue;
+			try {
+				localShortcut.register(trigger, () => {
+					const focusedWin = BrowserWindow.getFocusedWindow();
+					if (focusedWin) {
+						focusedWin.webContents.send(
+							keybinds.getAction(action),
+							keybinds.getActionData(action),
+						);
+					}
+				});
+			} catch (e) {
+				log.warn("failed to register keybind", action, trigger, e);
+			}
+		}
 	}
 
 	// register Ctrl+1 to Ctrl+9 shortcuts
