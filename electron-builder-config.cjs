@@ -60,8 +60,10 @@ const config = {
 	],
 	linux: {
 		desktop: {
-			Name: "DarkKnightPDF",
-			Comment: "Dark Mode PDF reader",
+			entry: {
+				Name: "DarkKnightPDF",
+				Comment: "Dark Mode PDF reader",
+			},
 		},
 		synopsis: "Dark Mode PDF reader",
 		publish: ["github"],
