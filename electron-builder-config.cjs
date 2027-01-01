@@ -140,16 +140,22 @@ async function addElectronFuses(context) {
 		electronPlatformName,
 		arch,
 	} = context;
-	const ext = {
-		darwin: ".app",
-		win32: ".exe",
-		linux: [""],
-	}[electronPlatformName];
-
-	const electronBinaryPath = path.join(
-		appOutDir,
-		`${appInfo.productFilename.toLowerCase()}${ext}`,
-	);
+	const productFilename = appInfo.productFilename;
+	let electronBinaryPath;
+	if (electronPlatformName === "darwin") {
+		electronBinaryPath = path.join(
+			appOutDir,
+			`${productFilename}.app`,
+			"Contents",
+			"MacOS",
+			productFilename,
+		);
+	} else if (electronPlatformName === "win32") {
+		electronBinaryPath = path.join(appOutDir, `${productFilename}.exe`);
+	} else {
+		// Linux binary name matches the executable/product filename as built.
+		electronBinaryPath = path.join(appOutDir, productFilename);
+	}
 	console.log("Flipping fuses for: ", electronBinaryPath);
 
 	await flipFuses(electronBinaryPath, {
