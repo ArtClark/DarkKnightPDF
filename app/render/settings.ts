@@ -23,6 +23,7 @@ import {
 	ModifierKeys,
 	modifierToString,
 	KeybindsHelper,
+	SETTINGS_PANELS,
 	type KeybindHelper,
 } from "../helpers/settings";
 
@@ -56,7 +57,10 @@ async function nightPDFSettings() {
 		'<span class="keybind-invalid">Invalid</span>';
 
 	for (const setting in settings) {
-		if (Object.prototype.hasOwnProperty.call(settings, setting)) {
+		if (
+			Object.prototype.hasOwnProperty.call(settings, setting) &&
+			SETTINGS_PANELS.includes(setting)
+		) {
 			// add to menu
 			const menuItem = document.createElement("div");
 			const panelId = `settings-${setting}`;

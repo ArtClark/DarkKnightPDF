@@ -1,10 +1,19 @@
 import type { Schema } from "electron-store";
 import type { JSONSchema } from "json-schema-typed";
 
+// How many files the "Open Recent" menu remembers.
+const RECENT_FILES_MAX = 10;
+
+// Top level settings that get a page in the settings window. Anything not
+// listed here is still stored but never shown there - recentFiles is surfaced
+// by the File > Open Recent menu instead.
+const SETTINGS_PANELS: string[] = ["version", "general", "keybinds"];
+
 type NightPDFSettings = JSONSchema & {
 	version: string;
 	general: Record<string, boolean>;
 	keybinds: Record<string, Keybinds>;
+	recentFiles: string[];
 };
 
 // kebind config
@@ -291,6 +300,15 @@ const nightpdf_schema: Schema<NightPDFSettings> = {
 		},
 		type: "object",
 	},
+	// Deliberately no maxItems here: a list longer than the cap is trimmed in
+	// code, and putting the limit in the schema would make a hand-edited (or
+	// future) long list fail validation and reset the whole config.
+	recentFiles: {
+		type: "array",
+		items: {
+			type: "string",
+		},
+	},
 };
 
 function nightpdf_default_settings(version: string): NightPDFSettings {
@@ -372,6 +390,7 @@ function nightpdf_default_settings(version: string): NightPDFSettings {
 				displayName: "Move Tab to End",
 			},
 		},
+		recentFiles: [],
 	};
 }
 
@@ -436,6 +455,8 @@ export {
 	ModifierKeys,
 	nightpdf_default_settings,
 	modifierToString,
+	RECENT_FILES_MAX,
+	SETTINGS_PANELS,
 	KeybindHelper,
 	KeybindsHelper,
 };

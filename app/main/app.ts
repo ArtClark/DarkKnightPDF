@@ -30,10 +30,16 @@ import {
 	type IpcMainInvokeEvent,
 } from "electron";
 import type { OpenDialogReturnValue } from "electron";
-import { parse, join, resolve } from "node:path";
+import { parse, join, resolve, dirname } from "node:path";
 import { version } from "../../package.json";
 import { autoUpdater } from "electron-updater";
-import { readFileSync } from "node:fs";
+import {
+	readFileSync,
+	mkdirSync,
+	accessSync,
+	existsSync,
+	constants as fsConstants,
+} from "node:fs";
 import localShortcut from "electron-localshortcut";
 import log from "electron-log";
 import yargs from "yargs";
@@ -43,9 +49,10 @@ import {
 	type NightPDFSettings,
 	type Keybinds,
 	nightpdf_default_settings,
+	RECENT_FILES_MAX,
 	KeybindsHelper,
 } from "../helpers/settings";
-import { createMenu } from "./menutemplate";
+import { createMenu, type MenuActions } from "./menutemplate";
 import process from "node:process";
 
 // Workaround if the schema is invalid
@@ -67,20 +74,131 @@ const makeStore = (
 	}
 };
 
+const DEBUG = process.env.DEBUG;
+const FLATPAK = process.env.FLATPAK;
+const linux = process.platform === "linux";
+log.transports.file.level = "debug";
+// Avoid an uncaught EPIPE when stdout/stderr is closed (detached wrapper / closed console).
+for (const stream of [process.stdout, process.stderr]) {
+	(
+		stream as NodeJS.WriteStream & {
+			on?: (
+				event: string,
+				cb: (err: NodeJS.ErrnoException) => void,
+			) => void;
+		}
+	)?.on?.("error", (err: NodeJS.ErrnoException) => {
+		if (err?.code !== "EPIPE") {
+			throw err;
+		}
+	});
+}
+
+/**
+ * Is this directory (or a folder a few levels up) the App folder of a
+ * PortableApps.com package? Returns the package's Data folder if so.
+ *
+ * The marker is AppInfo\appinfo.ini - the same thing a PAF scanner looks for.
+ * A few levels are walked because the exe is not always directly in App\:
+ * 7-Zip Portable, for instance, ships App\7-Zip\7zFM.exe.
+ */
+function findPortableAppDataDir(exeDir: string): string | null {
+	let current = resolve(exeDir);
+	for (let depth = 0; depth < 4; depth++) {
+		if (existsSync(join(current, "AppInfo", "appinfo.ini"))) {
+			return join(dirname(current), "Data");
+		}
+		const parent = dirname(current);
+		if (parent === current) {
+			break;
+		}
+		current = parent;
+	}
+	return null;
+}
+
+/** Create the folder if needed and confirm we can actually write to it. */
+function writableConfigDir(dir: string): string | null {
+	try {
+		mkdirSync(dir, { recursive: true });
+		accessSync(dir, fsConstants.W_OK);
+		return dir;
+	} catch (e) {
+		log.debug(`config dir ${dir} is not usable:`);
+		log.debug(e);
+		return null;
+	}
+}
+
+/**
+ * Where the config file lives.
+ *
+ * Nothing here is a fixed rule - the layout is probed, because "portable"
+ * means something slightly different to every packager. Candidates are tried in
+ * order and the first writable one wins:
+ *
+ *  1. PORTABLE_EXECUTABLE_DIR\data - electron-builder's "portable" target
+ *     unpacks the app into a temp folder, so app.getPath("exe") points at the
+ *     throwaway copy; this env var is the folder the user actually double
+ *     clicked.
+ *  2. The parent package's Data\ when we are sitting inside a PortableApps.com
+ *     package. Tried before the exe folder because a PAF package keeps user
+ *     data in Data\, not next to the binary - this is what keeps a PAF
+ *     package tidy and makes "delete the Data folder" a working reset.
+ *  3. <exe folder>\data - a plain portable drop, nothing to detect.
+ *
+ * If none of them is writable - a machine-wide install under Program Files, a
+ * read-only stick - it falls back to the per-user location rather than
+ * refusing to start.
+ *
+ * Unpackaged (yarn dev) always uses the per-user location so development does
+ * not litter the repository.
+ */
+function resolveConfigDir(): string {
+	if (app.isPackaged) {
+		const exeDir = dirname(app.getPath("exe"));
+		const candidates: string[] = [];
+		if (process.env.PORTABLE_EXECUTABLE_DIR) {
+			candidates.push(join(process.env.PORTABLE_EXECUTABLE_DIR, "data"));
+		}
+		const pafData = findPortableAppDataDir(exeDir);
+		if (pafData) {
+			candidates.push(pafData);
+		}
+		candidates.push(join(exeDir, "data"));
+		for (const dir of candidates) {
+			const usable = writableConfigDir(dir);
+			if (usable) {
+				return usable;
+			}
+		}
+		log.warn(
+			"No portable config folder was writable, falling back to user data:",
+		);
+	}
+	return app.getPath("userData");
+}
+
+// electron-store appends the .json extension itself, so this is a base name.
+const CONFIG_FILE = "config";
+const configDir = resolveConfigDir();
+
 const default_settings = nightpdf_default_settings(version);
 const store = makeStore({
 	schema: nightpdf_schema,
 	defaults: default_settings,
 	clearInvalidConfig: true,
+	// Both are explicit so the file name/location does not drift with the
+	// app name - the whole point of the portable layout.
+	name: CONFIG_FILE,
+	cwd: configDir,
 });
 
 let wins = [];
 let menuIsConfigured = false;
-
-const DEBUG = process.env.DEBUG;
-const FLATPAK = process.env.FLATPAK;
-const linux = process.platform === "linux";
-log.transports.file.level = "debug";
+// The menu is rebuilt whenever the recent files list changes, so the print
+// enable state has to survive the rebuild.
+let printingEnabled = false;
 
 const NOTIFICATION_TITLE = "Trans rights";
 const NOTIFICATION_BODY = "Trans rights are human rights 🏳️‍⚧️";
@@ -109,7 +227,7 @@ function getpath(filePath: string) {
 
 function versionString(): string {
 	const pdfjsver = readFileSync(join(__dirname, "../../.pdfjs_version"));
-	return `NightPDF: ${version} PDF.js: ${pdfjsver} Electron: v${process.versions.electron}`;
+	return `DarkKnightPDF: ${version} PDF.js: ${pdfjsver} Electron: v${process.versions.electron}`;
 }
 
 function setkeybind(id: string, command: Keybinds) {
@@ -122,6 +240,209 @@ function setkeybind(id: string, command: Keybinds) {
 	console.debug("command", command);
 	console.debug(storeKeybinds);
 	store.set("keybinds", storeKeybinds);
+}
+
+/* ------------------------------------------------------------------ */
+/* Recent files                                                        */
+/* ------------------------------------------------------------------ */
+
+// Windows and macOS treat paths case-insensitively, so the same file reached
+// through a different casing must not become a second entry.
+function sameFile(a: string, b: string): boolean {
+	if (a === b) {
+		return true;
+	}
+	if (process.platform === "win32" || process.platform === "darwin") {
+		return a.toLowerCase() === b.toLowerCase();
+	}
+	return false;
+}
+
+// Returns the list with anything that no longer exists dropped. Files are
+// local to one machine, so a recent list carried over to another PC is mostly
+// dead entries - they are pruned the moment we look at them.
+function getRecentFiles(): string[] {
+	const stored = store.get("recentFiles") ?? [];
+	const alive = stored.filter((file) => existsSync(file));
+	if (alive.length !== stored.length) {
+		log.debug(
+			`pruned ${stored.length - alive.length} missing recent file(s)`,
+		);
+	}
+	// An over-long list can only come from a hand edited config, since
+	// addRecentFile() always trims. Bring it back to the cap here so the menu
+	// and the store agree on what the list is.
+	const kept = alive.slice(0, RECENT_FILES_MAX);
+	if (kept.length !== alive.length) {
+		log.debug(
+			`dropped ${alive.length - kept.length} recent file(s) over the cap`,
+		);
+	}
+	if (kept.length !== stored.length) {
+		store.set("recentFiles", kept);
+	}
+	return kept;
+}
+
+function addRecentFile(filePath: string): void {
+	if (!filePath) {
+		return;
+	}
+	const list = getRecentFiles().filter((file) => !sameFile(file, filePath));
+	list.unshift(filePath);
+	store.set("recentFiles", list.slice(0, RECENT_FILES_MAX));
+	rebuildMenu();
+}
+
+function clearRecentFiles(): void {
+	if (store.get("recentFiles")?.length) {
+		store.set("recentFiles", []);
+		rebuildMenu();
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Menu                                                                */
+/* ------------------------------------------------------------------ */
+
+function buildApplicationMenu(): Menu {
+	const menu = Menu.buildFromTemplate(
+		createMenu(getRecentFiles(), menuActions),
+	);
+	// Print is disabled until a document is loaded; the renderer reports back.
+	const print = menu.getMenuItemById("file-print");
+	if (print) {
+		print.enabled = printingEnabled;
+	}
+	return menu;
+}
+
+function rebuildMenu(): void {
+	Menu.setApplicationMenu(buildApplicationMenu());
+}
+
+/* ------------------------------------------------------------------ */
+/* Opening documents                                                   */
+/* ------------------------------------------------------------------ */
+
+function openFiles(files: string[]): void {
+	if (files.length === 0) {
+		return;
+	}
+	if (wins.length === 0) {
+		createWindow(files);
+		return;
+	}
+	const focusedWin = BrowserWindow.getFocusedWindow();
+	if (focusedWin) {
+		focusedWin.webContents.send("file-open", files, DEBUG);
+		if (store.store.general.MaximizeOnOpen) {
+			focusedWin.maximize();
+		}
+	}
+}
+
+function openNewPDF(): void {
+	const focusedWin = BrowserWindow.getFocusedWindow();
+	const options: Electron.OpenDialogOptions = {
+		properties: ["openFile", "multiSelections"],
+		filters: [{ name: "PDF Files", extensions: ["pdf"] }],
+	};
+	const promise = focusedWin
+		? dialog.showOpenDialog(focusedWin, options)
+		: dialog.showOpenDialog(options);
+	promise.then((dialogReturn: OpenDialogReturnValue) => {
+		openFiles(dialogReturn.filePaths);
+	});
+}
+
+function openRecentFile(file: string): void {
+	if (!existsSync(file)) {
+		log.debug(`recent file is gone: ${file}`);
+		// getRecentFiles() prunes it and the rebuild drops the menu entry.
+		store.set("recentFiles", getRecentFiles());
+		rebuildMenu();
+		return;
+	}
+	openFiles([file]);
+}
+
+function printActiveDocument(): void {
+	const focusedWin = BrowserWindow.getFocusedWindow();
+	if (focusedWin) {
+		focusedWin.webContents.send("file-print");
+	}
+}
+
+const menuActions: MenuActions = {
+	openNewPDF,
+	openRecentFile,
+	clearRecentFiles,
+	print: printActiveDocument,
+};
+
+/* ------------------------------------------------------------------ */
+/* IPC                                                                 */
+/* ------------------------------------------------------------------ */
+
+function registerIpcHandlers(): void {
+	ipcMain.handle("getPath", (_e: IpcMainInvokeEvent, args: string) => {
+		return getpath(args);
+	});
+
+	ipcMain.handle("ResolvePath", (_e: IpcMainInvokeEvent, args: string) => {
+		return resolve(args);
+	});
+
+	// The renderer reports every file it actually loads, which covers the open
+	// dialog, drag and drop, the command line, the file association and clicks
+	// on this very menu.
+	ipcMain.on("AddRecentFile", (_e: IpcMainEvent, filePath: unknown) => {
+		if (typeof filePath === "string" && filePath) {
+			addRecentFile(filePath);
+		}
+	});
+
+	ipcMain.on("openExternal", async (_e: IpcMainEvent, url: string) => {
+		await shell.openExternal(url);
+		log.debug(`${url} is 3rd party content opening externally`);
+	});
+
+	ipcMain.on(
+		"SetBind",
+		(_e: IpcMainEvent, newKeybind: [string, Keybinds]) => {
+			setkeybind(newKeybind[0], newKeybind[1]);
+		},
+	);
+
+	ipcMain.on(
+		"SetSetting",
+		(_e: IpcMainEvent, newSetting: [string, string, unknown]) => {
+			const [settingGroup, key, value] = newSetting;
+			const storeSettings = store.get(settingGroup);
+			if (!storeSettings) {
+				throw new Error(`${settingGroup} not found in store`);
+			}
+			if (!Object.prototype.hasOwnProperty.call(storeSettings, key)) {
+				throw new Error(`${key} not found in ${settingGroup} in store`);
+			}
+			// @ts-ignore
+			storeSettings[key] = value;
+			store.set(settingGroup, storeSettings);
+		},
+	);
+
+	ipcMain.handle("GetSettings", (_e: IpcMainInvokeEvent) => {
+		return store.store;
+	});
+
+	ipcMain.handle("GetConfigPath", (_e: IpcMainInvokeEvent) => {
+		return join(configDir, CONFIG_FILE);
+	});
+
+	ipcMain.handle("GetVersion", (_e: IpcMainInvokeEvent) => {
+		return versionString();
+	});
 }
 
 function createWindow(
@@ -141,7 +462,7 @@ function createWindow(
 		webPreferences: {
 			sandbox: true,
 			webviewTag: true,
-			preload: resolve(join(__dirname, "../preload/preload.js")),
+			preload: resolve(join(__dirname, "../preload/preload.cjs")),
 		},
 		resizable: true,
 		titleBarStyle: "default",
@@ -209,113 +530,19 @@ function createWindow(
 	});
 
 	if (!menuIsConfigured) {
-		const template = createMenu();
-		const menu = Menu.buildFromTemplate(template);
-		const file_open = menu.getMenuItemById("file-open");
-		const print = menu.getMenuItemById("file-print");
-
-		if (file_open) {
-			file_open.click = () => {
-				openNewPDF();
-			};
-		}
-
-		if (print) {
-			print.click = () => {
-				const focusedWin = BrowserWindow.getFocusedWindow();
-				if (focusedWin) {
-					focusedWin.webContents.send("file-print");
-				}
-			};
-		}
-
-		ipcMain.handle("getPath", (_e: IpcMainInvokeEvent, args: string) => {
-			return getpath(args);
-		});
-
-		ipcMain.handle(
-			"ResolvePath",
-			(_e: IpcMainInvokeEvent, args: string) => {
-				return resolve(args);
-			},
-		);
-
-		ipcMain.on("openExternal", async (_e: IpcMainEvent, url: string) => {
-			await shell.openExternal(url);
-			log.debug(`${url} is 3rd party content opening externally`);
-		});
-
-		ipcMain.on(
-			"SetBind",
-			(_e: IpcMainEvent, newKeybind: [string, Keybinds]) => {
-				setkeybind(newKeybind[0], newKeybind[1]);
-			},
-		);
-		ipcMain.on(
-			"SetSetting",
-			(_e: IpcMainEvent, newSetting: [string, string, unknown]) => {
-				const [settingGroup, key, value] = newSetting;
-				const storeSettings = store.get(settingGroup);
-				if (!storeSettings) {
-					throw new Error(`${settingGroup} not found in store`);
-				}
-				if (!Object.prototype.hasOwnProperty.call(storeSettings, key)) {
-					throw new Error(
-						`${key} not found in ${settingGroup} in store`,
-					);
-				}
-				// @ts-ignore
-				storeSettings[key] = value;
-				store.set(settingGroup, storeSettings);
-			},
-		);
-
-		ipcMain.handle("GetSettings", (_e: IpcMainInvokeEvent) => {
-			return store.store;
-		});
-
-		ipcMain.handle("GetVersion", (_e: IpcMainInvokeEvent) => {
-			return versionString();
-		});
-		Menu.setApplicationMenu(menu);
+		registerIpcHandlers();
+		rebuildMenu();
 		menuIsConfigured = true;
 	}
 
-	const openNewPDF = () => {
-		dialog
-			.showOpenDialog(win, {
-				properties: ["openFile", "multiSelections"],
-				filters: [{ name: "PDF Files", extensions: ["pdf"] }],
-			})
-			.then((dialogReturn: OpenDialogReturnValue) => {
-				const filenames = dialogReturn.filePaths;
-				if (filenames && filenames.length > 0) {
-					if (wins.length === 0) {
-						createWindow(filenames);
-					} else {
-						const focusedWin = BrowserWindow.getFocusedWindow();
-						if (focusedWin) {
-							focusedWin.webContents.send(
-								"file-open",
-								filenames,
-								DEBUG,
-							);
-							if (store.store.general.MaximizeOnOpen) {
-								focusedWin.maximize();
-							}
-						}
-					}
-				}
-			});
-	};
-
 	ipcMain.removeAllListeners("togglePrinting");
 	ipcMain.on("togglePrinting", (_e: IpcMainEvent, msg: string) => {
+		printingEnabled = Boolean(msg);
 		const menu = Menu.getApplicationMenu();
 		if (menu) {
 			const print = menu.getMenuItemById("file-print");
 			if (print) {
-				print.enabled = Boolean(msg);
+				print.enabled = printingEnabled;
 			}
 		}
 	});
@@ -346,7 +573,7 @@ let fileToOpen: string | string[] = "";
 let pageToOpen: number | null = null;
 
 const argv = yargs
-	.scriptName("NightPDF")
+	.scriptName("DarkKnightPDF")
 	.usage("Usage: $0 [-p] <pdf>")
 	.example("$0 -p 5 pdf.pdf", "Loads pdf on the 5th page")
 	.option("p", {
@@ -379,19 +606,15 @@ if (pdf.length > 0) {
 app.on("open-file", (e: Event, path: string) => {
 	e.preventDefault();
 	if (app.isReady()) {
-		if (wins.length === 0) {
-			createWindow(path);
-		} else {
-			const focusedWin = BrowserWindow.getFocusedWindow();
-			if (focusedWin) {
-				focusedWin.webContents.send("file-open", [path]);
-			}
-		}
+		openFiles([resolve(path.replace("file://", ""))]);
+	} else {
+		fileToOpen = resolve(path);
 	}
-	fileToOpen = resolve(path);
 });
 
 app.whenReady().then(() => {
+	log.info(`config file: ${join(configDir, CONFIG_FILE)}`);
+
 	const keybinds: KeybindsHelper = new KeybindsHelper(
 		store.get("keybinds") as Record<string, Keybinds>,
 		process.platform,
@@ -425,18 +648,22 @@ app.whenReady().then(() => {
 	}
 
 	for (const action of keybinds.actions) {
-		localShortcut.register(
-			keybinds.getActionKeybindsTrigger(action),
-			() => {
-				const focusedWin = BrowserWindow.getFocusedWindow();
-				if (focusedWin) {
-					focusedWin.webContents.send(
-						keybinds.getAction(action),
-						keybinds.getActionData(action),
-					);
-				}
-			},
-		);
+		for (const trigger of keybinds.getActionKeybindsTrigger(action)) {
+			if (!trigger) continue;
+			try {
+				localShortcut.register(trigger, () => {
+					const focusedWin = BrowserWindow.getFocusedWindow();
+					if (focusedWin) {
+						focusedWin.webContents.send(
+							keybinds.getAction(action),
+							keybinds.getActionData(action),
+						);
+					}
+				});
+			} catch (e) {
+				log.warn("failed to register keybind", action, trigger, e);
+			}
+		}
 	}
 
 	// register Ctrl+1 to Ctrl+9 shortcuts

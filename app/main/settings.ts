@@ -11,7 +11,7 @@ function openSettings() {
 			modal: true,
 			icon: join(__dirname, "../assets/icon.png"),
 			webPreferences: {
-				preload: resolve(join(__dirname, "../preload/preload.js")),
+				preload: resolve(join(__dirname, "../preload/preload.cjs")),
 				contextIsolation: true,
 			},
 		});

@@ -16,22 +16,29 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        node: ["21.x"]
-        os: [macos-12, windows-latest, ubuntu-20.04]
+        # Node 22 LTS, not 24: electron-builder 24.13.3 predates Node 24 by a
+        # year and the release path cannot be tested outside CI. Raise to 24
+        # in the same change that moves electron-builder to 26.
+        node: ["22.x"]
+        # macos-12 was retired 2024-12-03 and ubuntu-20.04 was retired
+        # 2025-04-15. On those labels these jobs could not schedule at all.
+        os: [macos-14, windows-latest, ubuntu-24.04]
         arch: [x64]
         include:
-          - os: macos-12
+          # NOTE: each `os` here must match the matrix list above exactly or the
+          # friendlyName is never applied and the job name renders blank.
+          - os: macos-14
             friendlyName: macOS
           - os: windows-latest
             friendlyName: Windows
-          - os: ubuntu-20.04
+          - os: ubuntu-24.04
             friendlyName: Ubuntu
     steps:
       - name: Check out Git repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Use Node.js ${{ matrix.node }}
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
 
@@ -46,12 +53,12 @@ jobs:
 
       - name: Publish
         id: publishing
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
-            dist/NightPDF*.exe
-            dist/NightPDF*.dmg
+            dist/DarkKnightPDF*.exe
+            dist/DarkKnightPDF*.dmg
             dist/*.AppImage
             dist/*.deb
             dist/*.rpm

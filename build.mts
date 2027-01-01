@@ -1,4 +1,5 @@
 import * as esbuild from "esbuild";
+// @ts-ignore - esbuild-plugin-glob ships no type declarations
 import { globPlugin } from "esbuild-plugin-glob";
 import fs from "node:fs/promises";
 import postcss, { type Processor } from "postcss";
@@ -31,7 +32,7 @@ const assets: Assets[] = [
 const ts_dirs = ["helpers", "preload", "main", "render"];
 const production = process.env.NODE_ENV === "production";
 
-console.log(chalk.blue(figlet.textSync("NightPDF")));
+console.log(chalk.blue(figlet.textSync("DarkKnightPDF")));
 console.log(chalk.blue("Building...."));
 
 await fs.mkdir("out");
@@ -86,14 +87,20 @@ for (const dir of ts_dirs) {
 			plugins: [globPlugin()],
 		});
 	} else {
+		const isPreload = dir === "preload";
 		esbuild.build({
 			entryPoints: [`app/${dir}/*.ts`],
 			outdir: `out/${dir}`,
+			bundle: true,
 			treeShaking: true,
 			minify: production,
 			format: "cjs",
 			platform: "node",
-			packages: "external",
+			// Preload must be self-contained for the sandbox; main/helpers can use node_modules.
+			packages: isPreload ? "bundle" : "external",
+			external: isPreload ? ["electron"] : undefined,
+			// CJS output must use .cjs while package.json is "type": "module".
+			outExtension: { ".js": ".cjs" },
 			plugins: [globPlugin()],
 		});
 	}

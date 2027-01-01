@@ -54,6 +54,12 @@ contextBridge.exposeInMainWorld("api", {
 		ipcRenderer.send("openNewPDF", pdf);
 	},
 
+	// Tell the main process a file was loaded so it can keep the
+	// "Open Recent" list up to date.
+	addRecentFile: (filePath: string) => {
+		ipcRenderer.send("AddRecentFile", filePath);
+	},
+
 	newWindow: (file: string) => {
 		ipcRenderer.send("newWindow", file);
 	},
