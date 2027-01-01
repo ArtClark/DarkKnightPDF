@@ -2,3 +2,37 @@
 /.yarn/releases/*    binary
 /.yarn/plugins/**/*  binary
 /.pnp.*              binary linguist-generated
+
+# Normalize text files to LF in repo and working tree (matches .editorconfig/Biome).
+* text=auto eol=lf
+
+# Windows scripts (if added later) should keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.xcf binary
+*.pdf binary
+*.wasm binary
+*.ttf binary
+*.otf binary
+*.pfb binary
+*.bcmap binary
+*.icc binary
+*.zip binary
+*.7z binary
+*.gz binary
+*.tgz binary
+*.nupkg binary
+*.jar binary
+*.exe binary
+*.dll binary
+*.so binary
+*.dylib

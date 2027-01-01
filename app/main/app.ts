@@ -80,7 +80,14 @@ const linux = process.platform === "linux";
 log.transports.file.level = "debug";
 // Avoid an uncaught EPIPE when stdout/stderr is closed (detached wrapper / closed console).
 for (const stream of [process.stdout, process.stderr]) {
-	(stream as NodeJS.WriteStream & { on?: (event: string, cb: (err: NodeJS.ErrnoException) => void) => void })?.on?.("error", (err: NodeJS.ErrnoException) => {
+	(
+		stream as NodeJS.WriteStream & {
+			on?: (
+				event: string,
+				cb: (err: NodeJS.ErrnoException) => void,
+			) => void;
+		}
+	)?.on?.("error", (err: NodeJS.ErrnoException) => {
 		if (err?.code !== "EPIPE") {
 			throw err;
 		}
